@@ -93,29 +93,45 @@ class RobotConnection extends ChangeNotifier {
       throw 'Hãy bật Bluetooth trên điện thoại';
     }
 
-    final completer = Completer<BluetoothDevice?>();
-
-    final scanSub = FlutterBluePlus.scanResults.listen((results) {
-      for (final r in results) {
-        final name = r.device.platformName;
-        final advName = r.advertisementData.advName;
-        if (name == bleDeviceName || advName == bleDeviceName) {
-          if (!completer.isCompleted) completer.complete(r.device);
-          break;
-        }
+    // Kiểm tra xem thiết bị đã kết nối sẵn trước đó chưa
+    BluetoothDevice? device;
+    for (final d in FlutterBluePlus.connectedDevices) {
+      if (d.platformName == bleDeviceName) {
+        device = d;
+        break;
       }
-    });
-
-    await FlutterBluePlus.startScan(timeout: const Duration(seconds: 6));
-    final BluetoothDevice? device = await completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () => null,
-    );
-    await FlutterBluePlus.stopScan();
-    await scanSub.cancel();
+    }
 
     if (device == null) {
-      throw 'Không tìm thấy $bleDeviceName (hãy bật nguồn xe)';
+      final completer = Completer<BluetoothDevice?>();
+      final seenIds = <String>{};
+
+      final scanSub = FlutterBluePlus.scanResults.listen((results) {
+        for (final r in results) {
+          seenIds.add(r.device.remoteId.str);
+          final name = r.device.platformName;
+          final advName = r.advertisementData.advName;
+          final hasNus = r.advertisementData.serviceUuids.contains(nusServiceUuid);
+          if (name == bleDeviceName || advName == bleDeviceName || hasNus) {
+            if (!completer.isCompleted) completer.complete(r.device);
+            break;
+          }
+        }
+      });
+
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
+      device = await completer.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => null,
+      );
+      await FlutterBluePlus.stopScan();
+      await scanSub.cancel();
+
+      if (device == null) {
+        throw seenIds.isEmpty
+            ? 'Không quét được thiết bị BLE nào (hãy bật GPS/Vị trí + cấp quyền Thiết bị ở gần)'
+            : 'Đã thấy ${seenIds.length} thiết bị BLE nhưng không thấy $bleDeviceName (kiểm tra nguồn/code ESP32)';
+      }
     }
 
     statusMessage = 'Đang kết nối $bleDeviceName...';
