@@ -93,7 +93,6 @@ class RobotConnection extends ChangeNotifier {
       throw 'Hãy bật Bluetooth trên điện thoại';
     }
 
-    BluetoothDevice? found;
     final completer = Completer<BluetoothDevice?>();
 
     final scanSub = FlutterBluePlus.scanResults.listen((results) {
@@ -101,33 +100,32 @@ class RobotConnection extends ChangeNotifier {
         final name = r.device.platformName;
         final advName = r.advertisementData.advName;
         if (name == bleDeviceName || advName == bleDeviceName) {
-          found = r.device;
-          if (!completer.isCompleted) completer.complete(found);
+          if (!completer.isCompleted) completer.complete(r.device);
           break;
         }
       }
     });
 
     await FlutterBluePlus.startScan(timeout: const Duration(seconds: 6));
-    found = await completer.future.timeout(
+    final BluetoothDevice? device = await completer.future.timeout(
       const Duration(seconds: 6),
       onTimeout: () => null,
     );
     await FlutterBluePlus.stopScan();
     await scanSub.cancel();
 
-    if (found == null) {
+    if (device == null) {
       throw 'Không tìm thấy $bleDeviceName (hãy bật nguồn xe)';
     }
 
     statusMessage = 'Đang kết nối $bleDeviceName...';
     notifyListeners();
 
-    await found.connect(timeout: const Duration(seconds: 8));
-    _bleDevice = found;
+    await device.connect(timeout: const Duration(seconds: 8));
+    _bleDevice = device;
 
     _connSub?.cancel();
-    _connSub = found.connectionState.listen((state) {
+    _connSub = device.connectionState.listen((state) {
       if (state == BluetoothConnectionState.disconnected) {
         isConnected = false;
         statusMessage = 'Đã ngắt kết nối BLE';
@@ -136,7 +134,7 @@ class RobotConnection extends ChangeNotifier {
       }
     });
 
-    final services = await found.discoverServices();
+    final services = await device.discoverServices();
     for (final s in services) {
       if (s.uuid == nusServiceUuid) {
         for (final c in s.characteristics) {
@@ -147,7 +145,7 @@ class RobotConnection extends ChangeNotifier {
     }
 
     if (_rxChar == null) {
-      await found.disconnect();
+      await device.disconnect();
       throw 'Không thấy dịch vụ BLE UART trên xe';
     }
 
