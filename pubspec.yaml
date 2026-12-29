@@ -1,7 +1,7 @@
 name: robot_car_app
-description: App điều khiển xe Robot 4WD ESP32-S3 qua Bluetooth BLE & WiFi
+description: App điều khiển xe Robot 4WD ESP32-S3 qua Bluetooth BLE & WiFi (Nâng cấp toàn diện)
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -12,6 +12,9 @@ dependencies:
   flutter_blue_plus: ^1.35.5
   http: ^1.2.2
   permission_handler: ^11.3.1
+  sensors_plus: ^6.1.1
+  speech_to_text: ^7.0.0
+  shared_preferences: ^2.3.3
 
 dev_dependencies:
   flutter_test:
