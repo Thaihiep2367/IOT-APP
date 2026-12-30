@@ -321,15 +321,15 @@ class RobotConnection extends ChangeNotifier {
       return;
     }
 
-    if (text.contains('LOCKED')) {
-      isLocked = true;
-      alertBanner = 'Xe đang khóa PIN — vào Cài đặt nhập đúng mã PIN 4 số!';
-      notifyListeners();
-      return;
-    }
     if (text.contains('UNLOCKED')) {
       isLocked = false;
       alertBanner = '';
+      notifyListeners();
+      return;
+    }
+    if (text.contains('LOCKED')) {
+      isLocked = true;
+      alertBanner = 'Xe đang khóa PIN — vào Cài đặt nhập đúng mã PIN 4 số!';
       notifyListeners();
       return;
     }
