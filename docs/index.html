@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>DThU IoT Cloud — Điều khiển Xe Robot 4WD</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #cbd5e1;
+    --blue: #005aab;
+    --blue-dark: #003d73;
+    --green: #15803d;
+    --red: #dc2626;
+    --amber: #d97706;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--ink);
+  }
+  header {
+    background: var(--blue); color: #fff;
+    padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 10px;
+    align-items: center; justify-content: space-between;
+  }
+  .brand { font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+  .badge {
+    font-size: 0.78rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.16); color: #fff;
+  }
+  .badge.on { background: #16a34a; }
+  .badge.off { background: #b91c1c; }
+  .hdr-right { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .hdr-btn {
+    background: #fff; color: var(--blue-dark); border: none;
+    padding: 6px 12px; border-radius: 6px; font-weight: 700; font-size: 0.84rem; cursor: pointer;
+  }
+
+  .wrap { max-width: 1220px; margin: 14px auto; padding: 0 12px 24px; }
+  .alert-bar {
+    display: none; background: #fee2e2; border: 1px solid #dc2626; color: #991b1b;
+    padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-weight: 600; font-size: 0.9rem;
+  }
+  .grid { display: grid; grid-template-columns: 300px 1fr 290px; gap: 14px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card h3 {
+    margin: 0; font-size: 0.88rem; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--blue-dark); border-bottom: 1px solid var(--line); padding-bottom: 6px;
+  }
+
+  /* D-pad & Joystick */
+  .seg { display: flex; gap: 6px; }
+  .seg button {
+    flex: 1; padding: 6px; border: 1px solid var(--line); background: #f8fafc;
+    border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.84rem;
+  }
+  .seg button.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+  .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px auto; width: 228px; }
+  .dpad button {
+    height: 62px; border: none; border-radius: 8px; background: var(--blue); color: #fff;
+    font-weight: 700; font-size: 0.9rem; cursor: pointer; touch-action: manipulation;
+  }
+  .dpad button:active { background: var(--blue-dark); }
+  .dpad button.stop { background: var(--red); }
+
+  #joyCanvas { display: block; margin: 4px auto; background: #f8fafc; border-radius: 50%; border: 1.5px solid var(--blue); touch-action: none; }
+
+  /* Telemetry & Chart & Radar */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 600px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px; text-align: center;
+  }
+  .stat span { display: block; font-size: 0.74rem; color: var(--muted); }
+  .stat b { font-size: 1.15rem; color: var(--blue-dark); }
+
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .modes button {
+    flex: 1; min-width: 82px; padding: 7px 6px; border: 1px solid var(--line);
+    background: #f8fafc; border-radius: 6px; font-weight: 700; font-size: 0.82rem; cursor: pointer;
+  }
+  .modes button.active { background: var(--green); color: #fff; border-color: var(--green); }
+
+  canvas.viz { width: 100%; height: 185px; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; }
+
+  /* Sliders & Action Buttons */
+  .sl-row label { display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+  input[type=range] { width: 100%; accent-color: var(--blue); }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .act {
+    padding: 9px 8px; border: none; border-radius: 7px; color: #fff;
+    font-weight: 700; font-size: 0.84rem; cursor: pointer;
+  }
+  .log-box {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px; height: 96px; overflow-y: auto; font-size: 0.78rem; color: var(--muted);
+    font-family: Consolas, monospace;
+  }
+
+  /* Modal Cài đặt */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.5);
+    align-items: center; justify-content: center; z-index: 50; padding: 14px;
+  }
+  .modal {
+    background: #fff; border-radius: 10px; padding: 18px; width: 100%; max-width: 420px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .modal h3 { margin: 0 0 4px; color: var(--blue-dark); }
+  .modal label { font-size: 0.82rem; font-weight: 600; color: var(--muted); display: block; margin-bottom: 2px; }
+  .modal input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>DThU IoT Cloud — Robot 4WD</span>
+    <span id="carStatus" class="badge off">Xe: Offline</span>
+    <span id="mqttStatus" class="badge">Cloud: Đang nối...</span>
+  </div>
+  <div class="hdr-right">
+    <span id="bat1Badge" class="badge">Pin 1: --%</span>
+    <span id="bat2Badge" class="badge">Pin 2: --%</span>
+    <button class="hdr-btn" onclick="openModal()">Cài đặt</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div id="alertBar" class="alert-bar"></div>
+
+  <div class="grid">
+    <!-- Cột Trái: Điều hướng -->
+    <div class="card">
+      <h3>Điều khiển lái (Hỗ trợ phím W-A-S-D)</h3>
+      <div class="seg">
+        <button id="tabDpad" class="active" onclick="setDriveTab('dpad')">Phím D-Pad</button>
+        <button id="tabJoy" onclick="setDriveTab('joy')">Joystick 360°</button>
+      </div>
+
+      <div id="dpadBox" class="dpad">
+        <div></div>
+        <button onpointerdown="sendCmd('F')" onpointerup="sendCmd('S')" onpointercancel="sendCmd('S')">TIẾN</button>
+        <div></div>
+        <button onpointerdown="sendCmd('L')" onpointerup="sendCmd('S')" onpointercancel="sendCmd('S')">TRÁI</button>
+        <button class="stop" onclick="sendCmd('S')">DỪNG</button>
+        <button onpointerdown="sendCmd('R')" onpointerup="sendCmd('S')" onpointercancel="sendCmd('S')">PHẢI</button>
+        <div></div>
+        <button onpointerdown="sendCmd('B')" onpointerup="sendCmd('S')" onpointercancel="sendCmd('S')">LÙI</button>
+        <div></div>
+      </div>
+
+      <canvas id="joyCanvas" width="210" height="210" style="display:none;"></canvas>
+
+      <div style="font-size:0.78rem;color:var(--muted);text-align:center;">
+        Laptop: giữ <b>W / A / S / D</b> hoặc phím mũi tên để lái, <b>Space</b> để phanh.
+      </div>
+    </div>
+
+    <!-- Cột Giữa: Chế độ, Radar & Biểu đồ -->
+    <div class="card">
+      <h3>Chế độ chạy &amp; Giám sát thời gian thực</h3>
+      <div class="modes">
+        <button id="mMANUAL" class="active" onclick="sendCmd('MODE:MANUAL')">Thủ công</button>
+        <button id="mAUTO" onclick="sendCmd('MODE:AUTO')">Auto</button>
+        <button id="mFOLLOW" onclick="sendCmd('MODE:FOLLOW')">Follow Me</button>
+        <button id="mRADAR" onclick="sendCmd('MODE:RADAR')">Radar 180°</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>Khoảng cách</span><b id="vDist">-- cm</b></div>
+        <div class="stat"><span>Tốc độ</span><b id="vRpm">0 RPM</b></div>
+        <div class="stat"><span>Vận tốc</span><b id="vCms">0 cm/s</b></div>
+        <div class="stat"><span>Quãng đường</span><b id="vMet">0.0 m</b></div>
+      </div>
+
+      <canvas id="radarCanvas" class="viz" width="480" height="190" style="display:none;"></canvas>
+      <canvas id="chartCanvas" class="viz" width="480" height="190"></canvas>
+    </div>
+
+    <!-- Cột Phải: Tốc độ, Servo, Tiện ích & Nhật ký -->
+    <div class="card">
+      <h3>Thông số &amp; Tiện ích</h3>
+      <div class="sl-row">
+        <label><span>Tốc độ PWM</span><span id="lblSpd">180</span></label>
+        <input id="slSpd" type="range" min="80" max="255" value="180" oninput="onSpd(this.value)">
+      </div>
+      <div class="sl-row">
+        <label><span>Góc Servo SG90</span><span id="lblSrv">90°</span></label>
+        <input id="slSrv" type="range" min="30" max="150" value="90" oninput="onSrv(this.value)">
+      </div>
+
+      <div class="btn-row">
+        <button class="act" style="background:var(--amber)" onclick="sendCmd('H')">Còi Buzzer</button>
+        <button class="act" style="background:#6d28d9" onclick="askDistance()">Đi theo cm</button>
+      </div>
+      <div class="btn-row">
+        <button id="btnRec" class="act" style="background:#334155" onclick="toggleRec()">Ghi đường</button>
+        <button class="act" style="background:var(--green)" onclick="sendCmd('PLAY')">Phát lại</button>
+      </div>
+
+      <h3 style="margin-top:4px;">Nhật ký Cloud</h3>
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Cài đặt -->
+<div id="modalBg" class="modal-bg">
+  <div class="modal">
+    <h3>Cài đặt Cloud &amp; Cấu hình ESP32 (NVS)</h3>
+    <div>
+      <label>MQTT Topic Prefix (khớp với code ESP32)</label>
+      <input id="inPrefix" value="dthu/iot24a/robot4wd_thaihiep">
+    </div>
+    <div>
+      <label>Mã PIN bảo mật 4 số (0000 = tắt khóa)</label>
+      <input id="inPin" maxlength="4" value="0000">
+    </div>
+    <hr style="width:100%;border:none;border-top:1px solid var(--line);">
+    <div>
+      <label>Đổi WiFi cho xe (gửi từ xa lưu vào NVS)</label>
+      <input id="inSsid" placeholder="Tên WiFi 2.4GHz mới (để trống nếu không đổi)">
+    </div>
+    <div>
+      <input id="inPass" type="password" placeholder="Mật khẩu WiFi mới">
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+      <button class="hdr-btn" style="border:1px solid var(--line)" onclick="closeModal()">Đóng</button>
+      <button class="hdr-btn" style="background:var(--blue);color:#fff" onclick="saveModal()">Lưu &amp; Áp dụng</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const BROKER_WSS = "wss://broker.emqx.io:8084/mqtt";
+  let prefix = localStorage.getItem("iot_prefix") || "dthu/iot24a/robot4wd_thaihiep";
+  let pinCode = localStorage.getItem("iot_pin") || "0000";
+  let client = null;
+  let isRecording = false;
+  let currentMode = "MANUAL";
+  let lastMixMs = 0;
+
+  const distHist = [];
+  const b1Hist = [];
+  const b2Hist = [];
+  const radarPts = {};
+  let radarAng = 90;
+
+  function addLog(msg) {
+    const box = document.getElementById("logBox");
+    const t = new Date().toLocaleTimeString();
+    box.innerHTML = `[${t}] ${msg}<br>` + box.innerHTML;
+  }
+
+  function connectMqtt() {
+    if (client) try { client.end(true); } catch(e){}
+    document.getElementById("mqttStatus").textContent = "Cloud: Đang nối...";
+    client = mqtt.connect(BROKER_WSS, {
+      clientId: "DThU_Web_" + Math.random().toString(16).slice(2, 8),
+      clean: true, reconnectPeriod: 3000
+    });
+
+    client.on("connect", () => {
+      const el = document.getElementById("mqttStatus");
+      el.textContent = "Cloud: Đã kết nối";
+      el.className = "badge on";
+      client.subscribe(prefix + "/telemetry");
+      client.subscribe(prefix + "/radar");
+      client.subscribe(prefix + "/alert");
+      client.subscribe(prefix + "/status");
+      addLog("Kết nối MQTT Cloud thành công.");
+    });
+
+    client.on("offline", () => {
+      const el = document.getElementById("mqttStatus");
+      el.textContent = "Cloud: Mất mạng";
+      el.className = "badge off";
+    });
+
+    client.on("message", (topic, payload) => {
+      const txt = payload.toString();
+      if (topic.endsWith("/status")) {
+        const st = document.getElementById("carStatus");
+        const on = txt.trim() === "online";
+        st.textContent = on ? "Xe: Online" : "Xe: Offline";
+        st.className = "badge " + (on ? "on" : "off");
+        return;
+      }
+      if (topic.endsWith("/alert")) {
+        try {
+          const a = JSON.parse(txt);
+          const bar = document.getElementById("alertBar");
+          bar.style.display = "block";
+          bar.textContent = "CẢNH BÁO: " + (a.msg || txt);
+          addLog("ALERT: " + (a.msg || txt));
+        } catch(e){}
+        return;
+      }
+      if (topic.endsWith("/radar")) {
+        try {
+          const r = JSON.parse(txt);
+          radarAng = r.a;
+          radarPts[r.a] = r.d;
+          drawRadar();
+        } catch(e){}
+        return;
+      }
+      if (topic.endsWith("/telemetry")) {
+        try {
+          const d = JSON.parse(txt);
+          document.getElementById("carStatus").textContent = "Xe: Online";
+          document.getElementById("carStatus").className = "badge on";
+          document.getElementById("vDist").textContent = Number(d.dist).toFixed(1) + " cm";
+          document.getElementById("vRpm").textContent  = Number(d.rpm).toFixed(0) + " RPM";
+          document.getElementById("vCms").textContent  = Number(d.cms).toFixed(1) + " cm/s";
+          document.getElementById("vMet").textContent  = Number(d.m).toFixed(2) + " m";
+          document.getElementById("bat1Badge").textContent = `Pin 1: ${d.b1p}% (${Number(d.b1v).toFixed(1)}V)`;
+          document.getElementById("bat2Badge").textContent = `Pin 2: ${d.b2p}% (${Number(d.b2v).toFixed(1)}V)`;
+
+          isRecording = !!d.rec;
+          document.getElementById("btnRec").textContent = isRecording ? "Dừng ghi" : "Ghi đường";
+          document.getElementById("btnRec").style.background = isRecording ? "#dc2626" : "#334155";
+
+          if (d.mode && d.mode !== currentMode) setModeUi(d.mode);
+
+          distHist.push(Math.min(150, Number(d.dist) || 0));
+          b1Hist.push(Number(d.b1p) || 0);
+          b2Hist.push(Number(d.b2p) || 0);
+          if (distHist.length > 40) { distHist.shift(); b1Hist.shift(); b2Hist.shift(); }
+          if (currentMode !== "RADAR") drawChart();
+        } catch(e){}
+      }
+    });
+  }
+
+  function sendCmd(cmd) {
+    if (!client || !client.connected) return;
+    const payload = (pinCode && pinCode !== "0000" && pinCode.length === 4) ? `@${pinCode}|${cmd}` : cmd;
+    client.publish(prefix + "/cmd", payload);
+    if (cmd.startsWith("MODE:")) setModeUi(cmd.slice(5));
+  }
+
+  function setModeUi(m) {
+    currentMode = m;
+    ["MANUAL","AUTO","FOLLOW","RADAR"].forEach(k => {
+      document.getElementById("m" + k).classList.toggle("active", k === m);
+    });
+    document.getElementById("radarCanvas").style.display = (m === "RADAR") ? "block" : "none";
+    document.getElementById("chartCanvas").style.display = (m === "RADAR") ? "none" : "block";
+    if (m === "RADAR") drawRadar(); else drawChart();
+  }
+
+  function onSpd(v) { document.getElementById("lblSpd").textContent = v; sendCmd("PWM:" + v); }
+  function onSrv(v) { document.getElementById("lblSrv").textContent = v + "°"; sendCmd("V" + v); }
+  function toggleRec() { sendCmd(isRecording ? "REC:0" : "REC:1"); }
+  function askDistance() {
+    const cm = prompt("Nhập quãng đường cần đi (cm, từ 5 đến 500):", "50");
+    if (cm && !isNaN(cm)) sendCmd("DIST:" + Math.round(Number(cm)));
+  }
+
+  // Biểu đồ lịch sử (Canvas thuần)
+  function drawChart() {
+    const c = document.getElementById("chartCanvas");
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+    for (let y = 30; y < c.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke(); }
+
+    const plot = (arr, maxVal, color) => {
+      if (arr.length < 2) return;
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+      arr.forEach((v, i) => {
+        const x = (i / 39) * (c.width - 20) + 10;
+        const y = c.height - 16 - (Math.min(maxVal, v) / maxVal) * (c.height - 38);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+    plot(distHist, 150, "#005aab");
+    plot(b1Hist, 100, "#15803d");
+    plot(b2Hist, 100, "#d97706");
+
+    ctx.font = "11px Segoe UI"; ctx.fillStyle = "#005aab"; ctx.fillText("— Khoảng cách (cm)", 10, 14);
+    ctx.fillStyle = "#15803d"; ctx.fillText("— Pin 1 (%)", 145, 14);
+    ctx.fillStyle = "#d97706"; ctx.fillText("— Pin 2 (%)", 230, 14);
+  }
+
+  // Radar 180°
+  function drawRadar() {
+    const c = document.getElementById("radarCanvas");
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    const cx = c.width / 2, cy = c.height - 12, maxR = Math.min(cx - 20, cy - 12);
+
+    ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1;
+    [0.33, 0.66, 1.0].forEach(f => { ctx.beginPath(); ctx.arc(cx, cy, maxR * f, Math.PI, 0); ctx.stroke(); });
+
+    const rad = Math.PI * (1 - radarAng / 180);
+    ctx.strokeStyle = "#15803d"; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(rad) * maxR, cy - Math.sin(rad) * maxR); ctx.stroke();
+
+    ctx.fillStyle = "#dc2626";
+    Object.entries(radarPts).forEach(([a, cm]) => {
+      if (cm > 2 && cm < 150) {
+        const r = (cm / 150) * maxR, ar = Math.PI * (1 - Number(a) / 180);
+        ctx.beginPath(); ctx.arc(cx + Math.cos(ar) * r, cy - Math.sin(ar) * r, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+  }
+
+  // Joystick 360°
+  function setDriveTab(tab) {
+    document.getElementById("tabDpad").classList.toggle("active", tab === "dpad");
+    document.getElementById("tabJoy").classList.toggle("active", tab === "joy");
+    document.getElementById("dpadBox").style.display = tab === "dpad" ? "grid" : "none";
+    document.getElementById("joyCanvas").style.display = tab === "joy" ? "block" : "none";
+    if (tab === "joy") drawJoy(0, 0);
+  }
+
+  const joy = document.getElementById("joyCanvas");
+  const jctx = joy.getContext("2d");
+  let dragging = false;
+  function drawJoy(dx, dy) {
+    jctx.clearRect(0, 0, 210, 210);
+    jctx.strokeStyle = "#cbd5e1"; jctx.beginPath(); jctx.arc(105, 105, 55, 0, Math.PI * 2); jctx.stroke();
+    jctx.fillStyle = "#005aab"; jctx.beginPath(); jctx.arc(105 + dx, 105 + dy, 24, 0, Math.PI * 2); jctx.fill();
+  }
+  function handleJoy(e) {
+    const rect = joy.getBoundingClientRect();
+    let dx = (e.clientX - rect.left) - 105, dy = (e.clientY - rect.top) - 105;
+    const maxD = 75, dist = Math.hypot(dx, dy);
+    if (dist > maxD) { dx = dx / dist * maxD; dy = dy / dist * maxD; }
+    drawJoy(dx, dy);
+    const now = Date.now();
+    if (now - lastMixMs > 100) {
+      lastMixMs = now;
+      const spd = Number(document.getElementById("slSpd").value);
+      const x = dx / maxD, y = -dy / maxD;
+      const l = Math.max(-255, Math.min(255, Math.round((y + x) * spd)));
+      const r = Math.max(-255, Math.min(255, Math.round((y - x) * spd)));
+      sendCmd(`M:${l},${r}`);
+    }
+  }
+  joy.onpointerdown = e => { dragging = true; joy.setPointerCapture(e.pointerId); handleJoy(e); };
+  joy.onpointermove = e => { if (dragging) handleJoy(e); };
+  joy.onpointerup = joy.onpointercancel = () => { dragging = false; drawJoy(0, 0); sendCmd("M:0,0"); };
+
+  // Điều khiển bằng bàn phím Laptop (W-A-S-D / Mũi tên)
+  let keyDown = null;
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.repeat) return;
+    const map = { KeyW:"F", ArrowUp:"F", KeyS:"B", ArrowDown:"B", KeyA:"L", ArrowLeft:"L", KeyD:"R", ArrowRight:"R", Space:"S" };
+    if (map[e.code]) { keyDown = e.code; sendCmd(map[e.code]); }
+  });
+  document.addEventListener("keyup", e => {
+    if (e.code === keyDown && e.code !== "Space") { keyDown = null; sendCmd("S"); }
+  });
+
+  // Modal cài đặt
+  function openModal() {
+    document.getElementById("inPrefix").value = prefix;
+    document.getElementById("inPin").value = pinCode;
+    document.getElementById("modalBg").style.display = "flex";
+  }
+  function closeModal() { document.getElementById("modalBg").style.display = "none"; }
+  function saveModal() {
+    const newPref = document.getElementById("inPrefix").value.trim();
+    const newPin  = document.getElementById("inPin").value.trim();
+    const newSsid = document.getElementById("inSsid").value.trim();
+    const newPass = document.getElementById("inPass").value;
+    if (newSsid) sendCmd(`CFG:WIFI=${newSsid}|${newPass}`);
+    if (newPin.length === 4) { pinCode = newPin; localStorage.setItem("iot_pin", pinCode); }
+    if (newPref && newPref !== prefix) { prefix = newPref; localStorage.setItem("iot_prefix", prefix); connectMqtt(); }
+    closeModal();
+    addLog("Đã lưu cài đặt Cloud.");
+  }
+
+  connectMqtt();
+  drawChart();
+</script>
+</body>
+</html>
